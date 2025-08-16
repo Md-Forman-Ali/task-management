@@ -143,8 +143,10 @@ class CreateTask(ContextMixin,LoginRequiredMixin,PermissionRequiredMixin,View):
 
 
 
-
+create_task_decorators =[login_required, permission_required ("tasks.add_task", login_url='no-permission')]
+@method_decorator(create_task_decorators, name="dispatch")
 class CreateTaskView(CreateView):
+  
     template_name = "dashboard/task_form.html"
     model = Task
     form_class = TaskModelForm
@@ -238,6 +240,8 @@ class UpdateTask(ContextMixin,LoginRequiredMixin,PermissionRequiredMixin,View):
             context = self.get_context_data(id,task_form = task_form,task_detail_form = task_detail_form)
             return redirect('update_task', id=id)
 
+update_task_decarotors = [login_required, permission_required("tasks.change_task", login_url='no-permission')]
+@method_decorator(update_task_decarotors, name="dispatch")
 class UpdateTaskView(UpdateView):
     model = Task
     form_class = TaskModelForm

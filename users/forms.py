@@ -3,7 +3,7 @@ import re
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User,Permission, Group
 from tasks.forms import StyledFormMixin
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import AuthenticationForm,PasswordChangeForm,PasswordResetForm,SetPasswordForm
 
 
 class RegisterForm(UserCreationForm):
@@ -86,6 +86,7 @@ class AssignRoleForm(StyledFormMixin,forms.Form):
     )
 
 
+
 class CreateGroupForm(forms.ModelForm):
     permissions = forms.ModelMultipleChoiceField(
         queryset= Permission.objects.all(),
@@ -100,3 +101,10 @@ class CreateGroupForm(forms.ModelForm):
     class Meta:
         model = Group
         fields = ['name', 'permissions']
+
+class CustomPasswordChange(StyledFormMixin, PasswordChangeForm):
+    pass 
+class CustomPasswordReset(StyledFormMixin, PasswordResetForm):
+    pass 
+class CustomPasswordResetConfirm(StyledFormMixin, SetPasswordForm ):
+    pass 
