@@ -10,15 +10,15 @@ from users.views import is_admin
 from django.http import HttpResponse
 from django.views import View
 from django.utils.decorators import method_decorator
-from django.contrib.auth.mixins import LoginRequiredMixin
+from django.contrib.auth.mixins import LoginRequiredMixin,UserPassesTestMixin
 from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.views.generic.base import ContextMixin
-from django.views.generic import ListView
+from django.views.generic import ListView,View,DeleteView
 from django.views.generic import DetailView
 from django.views.generic import CreateView,UpdateView
+from django.urls import reverse_lazy
 
-
-
+#17.5 manager_dashboard,employe_dashboard, delte_task chnge
 #Class Base View
 
 class Greetings(View):
@@ -27,54 +27,59 @@ class Greetings(View):
         return HttpResponse(self.greetings)
 class HiGreetings(Greetings):
     greetings = "This Is Change"
-
-
-
-
 def is_manager(user):
     return user.groups.filter(name='Manager').exists()
 def is_employee(user):
-    return user.groups.filter(name='Manager').exists()
+    return user.groups.filter(name='Employee').exists()
 
-@user_passes_test(is_manager, 'no-permission')
-def manager_dashboard(request):
+class ManagerDashboard(LoginRequiredMixin, PermissionRequiredMixin, ListView):
+    template_name = "dashboard/manager-dashboard.html"
+    model = Task
+    context_object_name = 'tasks'
+    login_url = 'no-permission'
+    permission_required = 'tasks.view_task'
 
-    type = request.GET.get('type','all')
-  
-    counts = Task.objects.aggregate(
-        total=Count('id'),
-        completed=Count('id',filter=Q(status="COMPLETED")),
-        in_progress= Count('id',filter=Q(status="IN_PROGRESS")),
-        pending =Count('id',filter=Q(status="PENDING")),
+    def has_permission(self):
+        return self.request.user.groups.filter(name='Manager').exists()
+
+    def handle_no_permission(self):
+        return redirect(self.login_url)
+
+    def get_queryset(self):
+        type = self.request.GET.get('type', 'all')
+        base_query = Task.objects.select_related('details').prefetch_related('assigned_to')
+
+        if type == 'completed':
+            return base_query.filter(status="COMPLETED")
+        elif type == 'in_progress':
+            return base_query.filter(status="IN_PROGRESS")
+        elif type == 'pending':
+            return base_query.filter(status="PENDING")
+        return base_query
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        counts = Task.objects.aggregate(
+            total=Count('id'),
+            completed=Count('id', filter=Q(status="COMPLETED")),
+            in_progress=Count('id', filter=Q(status="IN_PROGRESS")),
+            pending=Count('id', filter=Q(status="PENDING")),
         )
-        
-    #retarving data
-    base_query = Task.objects.select_related(
-        'details').prefetch_related('assigned_to')
+        context['counts'] = counts
+        context['role'] = 'manager'
+        return context
 
-    if type == 'completed':
-        tasks = base_query.filter(status="COMPLETED")
-    elif type =='in_progress':
-        tasks =base_query.filter(status="IN_PROGRESS")
-    elif type == 'pending':
-        tasks = base_query.filter(status="PENDING")
-    elif type == 'all' :
-        tasks = base_query.all()
-    
-       
+class EmployeeDashboard(LoginRequiredMixin, PermissionRequiredMixin, View):
+    template_name = "dashboard/user-dashboard.html"
+    login_url = 'no-permission'
+    permission_required = 'tasks.view_task'
 
-    context = {
-        "tasks" : tasks,
-        "counts" :counts,
-        "role" : "manager"
-    }
-    return render(request,"dashboard/manager-dashboard.html",context)
-
-@user_passes_test(is_employee)
-def employee_dashboard(request):
-  
-    return render(request, "dashboard/user-dashboard.html", )
-
+    def has_permission(self):
+        return self.request.user.groups.filter(name='Employee').exists()
+    def handle_no_permission(self):
+        return redirect(self.login_url)
+    def get(self, request, *args, **kwargs):
+        return render(request, self.template_name)
 
 
 @login_required
@@ -173,73 +178,8 @@ class CreateTaskView(CreateView):
 
 
 
-@login_required
-@permission_required("tasks.change_task", login_url='no-permission')
-def update_task(request,id):
-    
-    task = Task.objects.get(id=id)
-    task_form = TaskModelForm(instance=task) 
-    if task.details :
-
-        task_detail_form = TaskDetailsModelForm(instance=task.details)
-
-    if request.method == "POST":
-        task_form = TaskModelForm(request.POST,instance=task)
-        task_detail_form = TaskDetailsModelForm(request.POST, request.FILES, instance= task.details)
-
-        if task_form.is_valid() and task_detail_form.is_valid():
-
-            """ For Model Form Data """
-            task = task_form.save()
-            task_detail = task_detail_form.save(commit=False)
-            task_detail.task = task
-            task_detail.save()
-
-            messages.success(request, "Task Updated Successfully")
-            return redirect('update_task',id)
-
-    context = {"task_form": task_form, "task_detail_form": task_detail_form}
-    return render(request, "dashboard/task_form.html", context)
 
 # class base update task
-
-update_task_decarotors = [login_required, permission_required("tasks.change_task", login_url='no-permission')]
-
-class UpdateTask(ContextMixin,LoginRequiredMixin,PermissionRequiredMixin,View):
-
-    permission_required = 'tasks.change_task'
-    login_url = 'no-permission'
-  
-    def get_context_data(self,id, **kwargs):
-        context = super().get_context_data(**kwargs)
-        task = Task.objects.get(id=id)
-        context ['task'] = Task.objects.get(id=id)
-        context ['task_form'] = kwargs.get('task_form',TaskModelForm(instance=task))
-        context ['task_detail_form'] = kwargs.get('task_detail_form' , TaskDetailsModelForm(instance=task.details))
-        return context
-    def get(self, request, id, *args, **kwargs):
-        context = self.get_context_data(id)
-        return render(request, "dashboard/task_form.html", context)
-
-    def post(self, request, id, *args, **kwargs):
-        task = Task.objects.get(id=id)
-        task_form = TaskModelForm(request.POST, instance=task)
-        task_detail_form = None
-        if task.details:
-            task_detail_form = TaskDetailsModelForm(request.POST, instance=task.details)
-        else:
-            task_detail_form = TaskDetailsModelForm(request.POST)
-
-        if task_form.is_valid() and task_detail_form.is_valid():
-            task = task_form.save()
-            task_detail = task_detail_form.save(commit=False)
-            task_detail.task = task
-            task_detail.save()
-
-            messages.success(request, "Task Updated Successfully")
-            context = self.get_context_data(id,task_form = task_form,task_detail_form = task_detail_form)
-            return redirect('update_task', id=id)
-
 update_task_decarotors = [login_required, permission_required("tasks.change_task", login_url='no-permission')]
 @method_decorator(update_task_decarotors, name="dispatch")
 class UpdateTaskView(UpdateView):
@@ -281,24 +221,31 @@ class UpdateTaskView(UpdateView):
 
 
 
-@login_required
-@permission_required("tasks.delete_task", login_url='no-permission')
-def delete_task(request,id):
-    if request.method == 'POST':
+class DeleteTask(LoginRequiredMixin,PermissionRequiredMixin,DeleteView):
+    success_url = reverse_lazy('manager-dashboard')
+    pk_url_kwarg = 'id'
+    model = Task
+    permission_required ='tasks.delete_task'
+
+    def post(self, request, id):
         task = Task.objects.get(id=id)
         task.delete()
         messages.success(request, 'Task Deleted Successfully')
         return redirect('manager-dashboard')
-    else :
+
+    def get(self, request, id):
         messages.error(request, 'Something went wrong')
         return redirect('manager-dashboard')
-    
+
+
+
 
 @login_required
 @permission_required("tasks.view_task", login_url='no-permission')
 def view_task(request):
     projects = Project.objects.annotate(num_task=Count('task')).order_by('num_task')
     return render(request, "show_task.html", {"projects": projects})
+
 
 project_decarotors = [login_required,permission_required("tasks.view_task", login_url='no-permission') ]
 @method_decorator(project_decarotors, name="dispatch")
@@ -356,3 +303,68 @@ def dashboard(request):
         return redirect('admin-dashboard')
 
     return redirect('no-permission')
+
+
+
+
+
+
+
+
+
+""" 
+
+@user_passes_test(is_manager, 'no-permission')
+def manager_dashboard(request):
+
+    type = request.GET.get('type','all')
+  
+    counts = Task.objects.aggregate(
+        total=Count('id'),
+        completed=Count('id',filter=Q(status="COMPLETED")),
+        in_progress= Count('id',filter=Q(status="IN_PROGRESS")),
+        pending =Count('id',filter=Q(status="PENDING")),
+        )
+        
+    #retarving data
+    base_query = Task.objects.select_related(
+        'details').prefetch_related('assigned_to')
+
+    if type == 'completed':
+        tasks = base_query.filter(status="COMPLETED")
+    elif type =='in_progress':
+        tasks =base_query.filter(status="IN_PROGRESS")
+    elif type == 'pending':
+        tasks = base_query.filter(status="PENDING")
+    elif type == 'all' :
+        tasks = base_query.all()
+    
+       
+
+    context = {
+        "tasks" : tasks,
+        "counts" :counts,
+        "role" : "manager"
+    }
+    return render(request,"dashboard/manager-dashboard.html",context)
+
+
+    
+@user_passes_test(is_employee)
+def employee_dashboard(request):
+  
+    return render(request, "dashboard/user-dashboard.html", )
+
+    @login_required
+@permission_required("tasks.delete_task", login_url='no-permission')
+def delete_task(request,id):
+    if request.method == 'POST':
+        task = Task.objects.get(id=id)
+        task.delete()
+        messages.success(request, 'Task Deleted Successfully')
+        return redirect('manager-dashboard')
+    else :
+        messages.error(request, 'Something went wrong')
+        return redirect('manager-dashboard')
+
+"""

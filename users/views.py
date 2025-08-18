@@ -12,6 +12,10 @@ from django.db.models import Prefetch
 from django.contrib.auth.views import LoginView,PasswordChangeView,PasswordResetView,PasswordResetConfirmView
 from django.views.generic import TemplateView,UpdateView
 from django.urls import reverse_lazy
+from django.views.generic import FormView,CreateView,ListView
+from django.contrib.auth.mixins import LoginRequiredMixin,PermissionRequiredMixin,UserPassesTestMixin
+
+#17.5  Assign_role, create_group, group_list  change
 
 from django.contrib.auth import get_user_model
 User = get_user_model()
@@ -99,43 +103,58 @@ def admin_dashboard(request):
 
 
 
-def assign_role(request,user_id):
-    user = User.objects.get(id = user_id)
-    form = AssignRoleForm()
 
-    if request.method == "POST":
-        form = AssignRoleForm(request.POST)
-        if form.is_valid():
-            role = form.cleaned_data.get('role')
-            user.groups.clear() # Remove old roles 
-            user.groups.add(role)
-            messages.success(request, f"User {user.username} has been assign  to the {role.name} role")
-            return redirect('admin-dashboard')
+class AssignRole(FormView):
+    form_class = AssignRoleForm
+    success_url = 'admin-dashboard'
+    template_name = 'admin/assign_role.html'
 
-    return render(request, 'admin/assign_role.html', {"form" : form} )
-
-        
-
-@user_passes_test(is_admin, login_url='no-permission')
-def create_group(request):
-    form = CreateGroupForm()
-    
-    if request.method == "POST":
-        form = CreateGroupForm(request.POST)
-        if form.is_valid():
-            group = form.save()
-            messages.success(request, f"Group {group.name} has been created Successfully")
-            return redirect('create-group')
-    
-    return render(request, 'admin/create_group.html', {'form': form})
-
+    def form_valid(self, form):
+        user_id = self.kwargs.get('user_id')
+        user = User.objects.get(id=user_id)
+        role = form.cleaned_data.get('role')
+        user.groups.clear() # Remove old roles 
+        user.groups.add(role)
+        messages.success(self.request, f"User {user.username} has been assign  to the {role.name} role")
+        return redirect('admin-dashboard')
+   
 
     
 
-@user_passes_test(is_admin, login_url='no-permission')
-def group_list(request):
-    groups = Group.objects.prefetch_related('permissions').all()
-    return render(request,'admin/group_list.html', {"groups": groups}) 
+
+
+class CreateGroup(LoginRequiredMixin,UserPassesTestMixin,CreateView):
+    form_class = CreateGroupForm
+    template_name = 'admin/create_group.html'
+    success_url = reverse_lazy('create-group')
+    login_url = 'no-permission'
+
+    def test_func(self):
+        return self.request.user.groups.filter(name='Admin').exists()
+    def handle_no_permission(self):
+        return redirect(self.login_url)
+    def form_valid(self, form):
+        group = form.save()
+        messages.success(self.request, f"Group {group.name} has been created Successfully")
+        return super().form_valid(form)
+      
+   
+
+
+
+class GroupList(LoginRequiredMixin,UserPassesTestMixin,ListView):
+    login_url ='no-permission'
+    model = Group
+    template_name = 'admin/group_list.html'
+    context_object_name = 'groups'
+
+    def test_func(self):
+        return self.request.user.groups.filter(name='Admin').exists()
+    def handle_no_permission(self):
+        return redirect(self.login_url)
+    def get_queryset(self):
+        return Group.objects.prefetch_related('permissions').order_by('name')
+
 
 class ProfileView(TemplateView):
     template_name = 'accounts/profile.html'
